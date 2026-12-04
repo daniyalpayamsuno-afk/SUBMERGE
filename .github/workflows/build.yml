@@ -1,0 +1,50 @@
+name: Build SUBMERGE
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-2022
+            artifact: SUBMERGE-Windows-x64-VST3
+          - os: macos-15
+            artifact: SUBMERGE-macOS-Universal-VST3-AU
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure Windows
+        if: runner.os == 'Windows'
+        run: cmake -S . -B build -A x64
+      - name: Configure macOS
+        if: runner.os == 'macOS'
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release '-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64' -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0
+      - name: Compile
+        run: cmake --build build --config Release --parallel 2
+      - name: Package Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $plugin = 'build/Submerge_artefacts/Release/VST3/SUBMERGE.vst3'
+          if (!(Test-Path -LiteralPath $plugin)) { throw "VST3 bundle missing" }
+          Compress-Archive -Path $plugin -DestinationPath SUBMERGE-Windows.zip
+      - name: Package macOS
+        if: runner.os == 'macOS'
+        run: |
+          set -eu
+          mkdir stage
+          cp -R build/Submerge_artefacts/Release/VST3/SUBMERGE.vst3 stage/
+          cp -R build/Submerge_artefacts/Release/AU/SUBMERGE.component stage/
+          ditto -c -k stage SUBMERGE-macOS.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: SUBMERGE-*.zip
+          if-no-files-found: error
